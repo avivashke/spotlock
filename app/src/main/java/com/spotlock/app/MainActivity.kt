@@ -3,8 +3,10 @@ package com.spotlock.app
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,11 +56,13 @@ import com.spotlock.app.data.SpotStore
 import com.spotlock.app.mock.ActiveState
 import com.spotlock.app.mock.MockLocationService
 import com.spotlock.app.mock.MockStatus
+import com.spotlock.app.remote.Remote
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Remote.maybeStart(this)
         setContent {
             MaterialTheme {
                 Surface(
@@ -337,10 +341,14 @@ private fun SpotsScreen(
 private fun SetupScreen() {
     val context = LocalContext.current
     var isSelected by remember { mutableStateOf(MockStatus.isSelected(context)) }
+    var batteryOk by remember { mutableStateOf(isBatteryExempt(context)) }
+    var remoteOn by remember { mutableStateOf(Remote.isEnabled(context)) }
+    var remoteCode by remember { mutableStateOf(Remote.code(context)) }
 
     LaunchedEffect(Unit) {
         while (true) {
             isSelected = MockStatus.isSelected(context)
+            batteryOk = isBatteryExempt(context)
             delay(1500)
         }
     }
@@ -386,6 +394,108 @@ private fun SetupScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
+        Text("Keep it running", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Many phones stop a background app after some minutes, and then the location stops. " +
+                "Allow SpotLock to ignore battery limits.",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = if (batteryOk) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (batteryOk) "Battery limits are off for SpotLock."
+                else "Battery limits are still on for SpotLock.",
+                Modifier.padding(14.dp),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (batteryOk) Color(0xFF166534) else Color(0xFF78350F)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                val direct = Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${context.packageName}")
+                )
+                try {
+                    context.startActivity(direct)
+                } catch (e: Exception) {
+                    try {
+                        context.startActivity(
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        )
+                    } catch (e2: Exception) {
+                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                    }
+                }
+            },
+            enabled = !batteryOk,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (batteryOk) "Battery limits are off" else "Allow background running")
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Text("Control from another phone", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Turn this on to control SpotLock from a browser on another phone, for example an " +
+                "iPhone. Open the control page and enter the code below.",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                Text(
+                    remoteCode ?: "No code yet",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (remoteOn && remoteCode != null) "Remote control is on. The phone checks for orders every three seconds."
+                    else "Remote control is off.",
+                    fontSize = 13.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (remoteCode == null) {
+            Button(
+                onClick = { remoteCode = Remote.newCode(context) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Create a code")
+            }
+        } else {
+            Button(
+                onClick = {
+                    val next = !remoteOn
+                    Remote.setEnabled(context, next)
+                    remoteOn = next
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (remoteOn) "Turn off remote control" else "Turn on remote control")
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
         Text("Limits", fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Spacer(Modifier.height(6.dp))
         Text(
@@ -396,6 +506,11 @@ private fun SetupScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+private fun isBatteryExempt(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
 }
 
 @Composable

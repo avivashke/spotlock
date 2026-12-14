@@ -1,0 +1,6 @@
+* text=auto
+# The wrapper scripts must keep LF line endings or Gradle fails on Linux and macOS.
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary

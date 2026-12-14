@@ -95,6 +95,7 @@
 
   <div class="cta">
     <a class="btn" id="download" href="#">Download the APK</a>
+    <a class="btn secondary" href="/remote.html">Control from iPhone</a>
     <a class="btn secondary" href="#setup">Setup steps</a>
   </div>
   <div id="android-only">Android only. iOS does not let an app set the phone location.</div>
@@ -119,6 +120,20 @@
     <div class="tile"><strong>Stop anytime</strong><span>One press returns your phone to the real location.</span></div>
   </div>
 
+  <h2>Control it from an iPhone</h2>
+  <p>
+    The app runs on the Android phone. The control page runs in any browser, including
+    Safari on an iPhone. Open the page, enter the code from the app, and you can add a
+    spot, press a spot and stop. The phone does the work. The iPhone only sends orders.
+  </p>
+  <p class="hint">
+    The page reaches the phone through a small relay on Cloudflare. The code is the only
+    key. Anyone with the code can move the phone location, so keep it private.
+  </p>
+  <div class="cta">
+    <a class="btn" href="/remote.html">Open the control page</a>
+  </div>
+
   <h2 id="setup">Install and setup</h2>
   <ol>
     <li>Download the APK on the phone.</li>
@@ -127,6 +142,8 @@
     <li>Turn on Developer options: Settings → About phone → tap <code>Build number</code> seven times.</li>
     <li>Settings → System → Developer options → <em>Select mock location app</em> → SpotLock.</li>
     <li>Open the Setup tab. A green check must appear. Add a spot, then press it.</li>
+    <li>Press <em>Allow background running</em> in Setup. Without it many phones stop the
+      app after some minutes and the location stops.</li>
   </ol>
 
   <div class="card">
@@ -141,9 +158,11 @@
 
   <h2>Privacy</h2>
   <p>
-    No account, no analytics, no backend. Saved spots stay in the app's private storage on
-    the phone. The map loads tiles from OpenStreetMap and a place search from Nominatim, so
-    those two services see your map requests.
+    No account and no analytics. Saved spots stay in the app's private storage on the phone.
+    Remote control is off until you turn it on. When it is on, the phone sends its spot list
+    to a small Cloudflare relay and reads back orders. Nothing else leaves the phone. The map
+    loads tiles from OpenStreetMap and a place search from Nominatim, so those two services
+    see your map requests.
   </p>
 
   <footer>
