@@ -89,7 +89,7 @@ fun AppRoot() {
     val spots = remember { mutableStateListOf<Spot>().also { it.addAll(store.load()) } }
 
     var tab by remember { mutableStateOf(Tab.SPOTS) }
-    var pending by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var pending by remember { mutableStateOf<PendingSpot?>(null) }
     var selected by remember { mutableStateOf<Spot?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -147,8 +147,8 @@ fun AppRoot() {
 
                 Tab.MAP -> MapPicker(
                     modifier = Modifier.fillMaxSize()
-                ) { lat, lon ->
-                    pending = lat to lon
+                ) { lat, lon, address ->
+                    pending = PendingSpot(lat, lon, address)
                 }
 
                 Tab.SETUP -> SetupScreen()
@@ -160,11 +160,11 @@ fun AppRoot() {
     val toSave = pending
     if (toSave != null) {
         NameDialog(
-            defaultName = "Spot ${spots.size + 1}",
-            coords = Spot.formatCoords(toSave.first, toSave.second),
+            defaultName = toSave.defaultName(spots.size + 1),
+            coords = Spot.formatCoords(toSave.lat, toSave.lon),
             onCancel = { pending = null },
             onSave = { name ->
-                val spot = Spot.create(name.ifBlank { "Spot" }, toSave.first, toSave.second)
+                val spot = Spot.create(name.ifBlank { "Spot" }, toSave.lat, toSave.lon)
                 spots.add(spot)
                 persist()
                 pending = null
@@ -523,6 +523,21 @@ private fun Step(number: String, text: String) {
             fontSize = 14.sp
         )
         Text(text, Modifier.weight(0.92f), fontSize = 14.sp)
+    }
+}
+
+private data class PendingSpot(
+    val lat: Double,
+    val lon: Double,
+    val address: String
+) {
+    /** Use the street and city from the map as the first name idea. */
+    fun defaultName(number: Int): String {
+        if (address.isBlank()) return "Spot $number"
+        val parts = address.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val short = parts.take(2).joinToString(", ")
+        val name = (if (short.isNotEmpty()) short else address).take(60)
+        return name.ifBlank { "Spot $number" }
     }
 }
 

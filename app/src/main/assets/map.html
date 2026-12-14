@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="he">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
@@ -23,21 +23,40 @@
     background: #2563eb; color: #fff; font-weight: 600;
   }
   button.ghost { background: #eef2ff; color: #1e3a8a; }
+  #results {
+    max-height: 40vh; overflow-y: auto; margin-top: 8px;
+    border: 1px solid #e4e4e7; border-radius: 10px;
+  }
+  #results .hit {
+    display: block; width: 100%; text-align: start; box-sizing: border-box;
+    background: #fff; color: #18181b; font-weight: 400; font-size: 14px;
+    padding: 10px; border: 0; border-bottom: 1px solid #f1f1f4; border-radius: 0;
+    line-height: 1.35;
+  }
+  #results .hit:last-child { border-bottom: 0; }
+  #results .hit:active { background: #eef2ff; }
+  #addr {
+    font-size: 13px; color: #18181b; font-weight: 600;
+    margin: 8px 0 0; line-height: 1.35;
+  }
   #coords {
-    font-size: 13px; color: #52525b; margin: 8px 0 0;
+    font-size: 12px; color: #52525b; margin: 4px 0 0;
     font-variant-numeric: tabular-nums;
   }
   #status { font-size: 12px; color: #b91c1c; margin-top: 4px; min-height: 14px; }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="panel">
   <div id="row">
-    <input id="q" placeholder="Search a place" autocomplete="off" />
+    <input id="q" placeholder="Address or place in Israel" autocomplete="off" />
     <button id="search">Find</button>
   </div>
-  <div id="coords">Tap the map to drop a pin.</div>
+  <div id="results" class="hidden"></div>
+  <div id="addr">Tap the map, or search an address.</div>
+  <div id="coords"></div>
   <div id="status"></div>
   <div id="row" style="margin-top:8px">
     <button class="ghost" id="clear" style="flex:1">Clear pin</button>
@@ -46,7 +65,9 @@
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  var map = L.map('map', { zoomControl: true }).setView([20, 0], 2);
+  var ISRAEL = { lat: 31.46, lon: 34.99, zoom: 8 };
+
+  var map = L.map('map', { zoomControl: true }).setView([ISRAEL.lat, ISRAEL.lon], ISRAEL.zoom);
 
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
@@ -55,74 +76,161 @@
 
   var marker = null;
   var picked = null;
+  var address = '';
 
-  var coordsEl = document.getElementById('coords');
+  var qEl = document.getElementById('q');
+  var coordEl = document.getElementById('coords');
+  var addrEl = document.getElementById('addr');
   var statusEl = document.getElementById('status');
+  var resultsEl = document.getElementById('results');
 
   function fmt(lat, lon) {
     return lat.toFixed(5) + ', ' + lon.toFixed(5);
   }
 
-  function place(lat, lon) {
-    picked = { lat: lat, lon: lon };
+  function hideResults() {
+    resultsEl.innerHTML = '';
+    resultsEl.classList.add('hidden');
+  }
+
+  function drawMarker(lat, lon) {
     if (marker) {
       marker.setLatLng([lat, lon]);
     } else {
-      marker = L.marker([lat, lon]).addTo(map);
+      marker = L.marker([lat, lon], { draggable: true }).addTo(map);
+      marker.on('dragend', function () {
+        var p = marker.getLatLng();
+        put(p.lat, p.lng, '');
+      });
     }
-    coordsEl.textContent = fmt(lat, lon);
+  }
+
+  // Short readable label: street and house number, then city.
+  function labelFrom(a, fallback) {
+    a = a || {};
+    var parts = [];
+    var road = a.road || a.pedestrian || a.footway || a.neighbourhood || a.suburb;
+    var num = a.house_number;
+    var city = a.city || a.town || a.village || a.municipality || a.county;
+    if (road) parts.push(num ? road + ' ' + num : road);
+    if (city) parts.push(city);
+    var s = parts.join(', ');
+    if (s) return s;
+    return fallback || '';
+  }
+
+  // Put the pin on the map. An empty name means: look the address up.
+  function put(lat, lon, name) {
+    picked = { lat: lat, lon: lon };
+    drawMarker(lat, lon);
+    coordEl.textContent = fmt(lat, lon);
     statusEl.textContent = '';
+    address = '';
+    hideResults();
+
+    if (name) {
+      address = name;
+      addrEl.textContent = name;
+      return;
+    }
+
+    addrEl.textContent = 'Finding the address...';
+    fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1' +
+          '&accept-language=he,en&lat=' + lat + '&lon=' + lon)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        address = labelFrom(d && d.address, d && d.display_name);
+        addrEl.textContent = address || 'No address at this point. You can still save it.';
+      })
+      .catch(function () {
+        addrEl.textContent = 'No address here. You can still save the point.';
+      });
   }
 
   map.on('click', function (e) {
-    place(e.latlng.lat, e.latlng.lng);
+    put(e.latlng.lat, e.latlng.lng, '');
   });
 
-  document.getElementById('clear').onclick = function () {
-    if (marker) { map.removeLayer(marker); marker = null; }
-    picked = null;
-    coordsEl.textContent = 'Tap the map to drop a pin.';
-  };
-
-  document.getElementById('save').onclick = function () {
-    if (!picked) {
-      statusEl.textContent = 'Tap the map first, or search for a place.';
-      return;
-    }
-    if (window.AndroidBridge && window.AndroidBridge.onPick) {
-      window.AndroidBridge.onPick(picked.lat, picked.lon);
-    } else {
-      statusEl.textContent = 'Bridge not ready.';
-    }
-  };
-
-  document.getElementById('search').onclick = doSearch;
-  document.getElementById('q').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
-  });
+  function searchUrl(q) {
+    return 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1' +
+      '&limit=6&countrycodes=il&accept-language=he,en&q=' + encodeURIComponent(q);
+  }
 
   function doSearch() {
-    var q = document.getElementById('q').value.trim();
+    var q = qEl.value.trim();
     if (!q) return;
     statusEl.textContent = 'Searching...';
-    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {
-      headers: { 'Accept': 'application/json' }
-    })
+    hideResults();
+    fetch(searchUrl(q), { headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.json(); })
       .then(function (rows) {
+        statusEl.textContent = '';
         if (!rows || !rows.length) {
-          statusEl.textContent = 'No result for that name.';
+          statusEl.textContent = 'No place in Israel matches that name.';
           return;
         }
-        var lat = parseFloat(rows[0].lat);
-        var lon = parseFloat(rows[0].lon);
-        map.setView([lat, lon], 14);
-        place(lat, lon);
+        if (rows.length === 1) {
+          choose(rows[0]);
+          return;
+        }
+        renderResults(rows);
       })
       .catch(function () {
         statusEl.textContent = 'Search needs an internet connection.';
       });
   }
+
+  function shortName(row) {
+    return labelFrom(row.address, row.name || row.display_name || 'Result');
+  }
+
+  function renderResults(rows) {
+    resultsEl.innerHTML = '';
+    rows.forEach(function (row) {
+      var b = document.createElement('button');
+      b.className = 'hit';
+      b.textContent = shortName(row);
+      b.onclick = function () { choose(row); };
+      resultsEl.appendChild(b);
+    });
+    resultsEl.classList.remove('hidden');
+  }
+
+  function choose(row) {
+    var lat = parseFloat(row.lat);
+    var lon = parseFloat(row.lon);
+    if (isNaN(lat) || isNaN(lon)) return;
+    var name = labelFrom(row.address, row.display_name || shortName(row));
+    map.setView([lat, lon], 17);
+    put(lat, lon, name);
+  }
+
+  document.getElementById('search').onclick = doSearch;
+  qEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
+  });
+
+  document.getElementById('clear').onclick = function () {
+    if (marker) { map.removeLayer(marker); marker = null; }
+    picked = null;
+    address = '';
+    hideResults();
+    addrEl.textContent = 'Tap the map, or search an address.';
+    coordEl.textContent = '';
+    statusEl.textContent = '';
+  };
+
+  document.getElementById('save').onclick = function () {
+    if (!picked) {
+      statusEl.textContent = 'Tap the map first, or search for an address.';
+      return;
+    }
+    if (window.AndroidBridge && window.AndroidBridge.onPick) {
+      window.AndroidBridge.onPick(picked.lat, picked.lon, address || '');
+    } else {
+      statusEl.textContent = 'Bridge not ready.';
+    }
+  };
 
   // Accept a starting point from the app.
   window.setStart = function (lat, lon) {

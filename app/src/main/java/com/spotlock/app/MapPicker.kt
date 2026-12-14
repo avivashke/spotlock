@@ -10,17 +10,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 
-class MapBridge(private val onPick: (lat: Double, lon: Double) -> Unit) {
+class MapBridge(private val onPick: (lat: Double, lon: Double, address: String) -> Unit) {
 
     @JavascriptInterface
-    fun onPick(lat: Double, lon: Double) {
-        Handler(Looper.getMainLooper()).post { onPick(lat, lon) }
+    fun onPick(lat: Double, lon: Double, address: String?) {
+        val text = address?.trim().orEmpty()
+        Handler(Looper.getMainLooper()).post { onPick(lat, lon, text) }
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun MapPicker(modifier: Modifier = Modifier, onPick: (lat: Double, lon: Double) -> Unit) {
+fun MapPicker(
+    modifier: Modifier = Modifier,
+    onPick: (lat: Double, lon: Double, address: String) -> Unit
+) {
     AndroidView(
         modifier = modifier,
         factory = { context ->
