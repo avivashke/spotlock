@@ -34,7 +34,11 @@ One app at a time can be selected.
 2. **Favorites screen** — the saved list. Each row shows the name and coordinates.
    Press a row to make it the active point.
 3. **Setup screen** — live check of whether this app is the selected mock location app,
-   with the exact steps and a button that opens Developer options.
+   with the exact steps and a button that opens Developer options, a battery exemption
+   button, and the remote control switch with its code.
+4. **Remote control** — an optional foreground service sends the spot list to a Cloudflare
+   relay every three seconds and reads back commands. A browser page on any phone, iOS
+   included, can then add a spot, press a spot or stop.
 
 Pressing an active point starts a foreground service. The service adds test providers
 for `gps` and `network`, then pushes the same coordinate once per second with a fresh
@@ -52,6 +56,12 @@ location holds while the app is in the background and while the phone moves.
 - Google Play has removed mock location apps before. This app is distributed as an APK
   from a web page, not through Play, so it does not compete with Play policy.
 - Developer options must be on. This cannot be avoided.
+- Many Android builds stop a background service after some minutes. The app asks for a
+  battery optimization exemption, but the user can refuse it, and some vendors still stop
+  the app.
+- Remote control adds a relay in the middle. The phone must have a network connection, an
+  order takes up to three seconds to arrive, and the pairing code is the only key. A phone
+  that is offline, force-stopped or rebooted ignores orders until it is opened again.
 
 ## 5. Stack
 
@@ -59,6 +69,9 @@ location holds while the app is in the background and while the phone moves.
 - `LocationManager` test providers. No Play Services dependency.
 - Leaflet + OpenStreetMap in a WebView for the picker. No map API key.
 - `SharedPreferences` + `org.json` for storage. No database.
+- `HttpURLConnection` + `org.json` for the relay link. No networking library.
+- Cloudflare Worker + one Durable Object per pairing code for the relay. No account, no
+  database to manage: the object holds the spot list and the command queue.
 - minSdk 26, target/compile SDK 35.
 - No backend. No account. No analytics.
 
@@ -68,8 +81,9 @@ There is no Android SDK or JDK on the build machine, so the APK is built on GitH
 Actions:
 
 1. Push to `main`.
-2. The workflow installs JDK 17 and the Android SDK, runs `gradle assembleDebug`, and
-   attaches `app-debug.apk` to a GitHub release tagged `v1.0.0`.
+2. The workflow installs JDK 17 and the Android SDK, runs `./gradlew assembleDebug`, and
+   attaches `spotlock.apk` to a GitHub release tagged `v1.0.0`. The Gradle wrapper is
+   pinned to 8.11.1 with a SHA-256 checksum, so a local build uses the same Gradle.
 3. The Cloudflare Pages download page links to
    `https://github.com/OWNER/REPO/releases/latest/download/app-debug.apk`.
 
@@ -92,3 +106,14 @@ On a real Android phone:
 6. Open Google Maps. The blue dot must sit at the Eiffel Tower.
 7. Move the phone. The dot must stay at the Eiffel Tower.
 8. Press Stop. The dot returns to the real position.
+9. Setup → **Allow background running** → allow. The card must turn green.
+10. Setup → **Create a code**, then **Turn on remote control**.
+11. On the iPhone, open `https://spotlock.pages.dev/remote.html`, enter the code, press
+    Connect. The page must say the phone is connected within a few seconds.
+12. Press **Go** on a spot. The Android phone must start holding that location, and the
+    iPhone must show the spot as active.
+13. Tap the map on the iPhone, name the spot, press Save. The spot must appear in the
+    Android app's Favorites list.
+14. Press **Delete** on a spot. It must leave both lists.
+15. Lock the Android phone for ten minutes, then send an order from the iPhone. If the
+    order does not arrive, the phone killed the app: check the battery setting again.
