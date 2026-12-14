@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Pick a spot</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  #panel {
+    position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 500;
+    background: #fff; border-radius: 14px; padding: 10px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.18);
+  }
+  #row { display: flex; gap: 6px; }
+  #q {
+    flex: 1; min-width: 0; padding: 10px; font-size: 15px;
+    border: 1px solid #d4d4d8; border-radius: 10px;
+  }
+  button {
+    padding: 10px 14px; font-size: 15px; border: 0; border-radius: 10px;
+    background: #2563eb; color: #fff; font-weight: 600;
+  }
+  button.ghost { background: #eef2ff; color: #1e3a8a; }
+  #coords {
+    font-size: 13px; color: #52525b; margin: 8px 0 0;
+    font-variant-numeric: tabular-nums;
+  }
+  #status { font-size: 12px; color: #b91c1c; margin-top: 4px; min-height: 14px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <div id="row">
+    <input id="q" placeholder="Search a place" autocomplete="off" />
+    <button id="search">Find</button>
+  </div>
+  <div id="coords">Tap the map to drop a pin.</div>
+  <div id="status"></div>
+  <div id="row" style="margin-top:8px">
+    <button class="ghost" id="clear" style="flex:1">Clear pin</button>
+    <button id="save" style="flex:2">Save this spot</button>
+  </div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  var map = L.map('map', { zoomControl: true }).setView([20, 0], 2);
+
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  var marker = null;
+  var picked = null;
+
+  var coordsEl = document.getElementById('coords');
+  var statusEl = document.getElementById('status');
+
+  function fmt(lat, lon) {
+    return lat.toFixed(5) + ', ' + lon.toFixed(5);
+  }
+
+  function place(lat, lon) {
+    picked = { lat: lat, lon: lon };
+    if (marker) {
+      marker.setLatLng([lat, lon]);
+    } else {
+      marker = L.marker([lat, lon]).addTo(map);
+    }
+    coordsEl.textContent = fmt(lat, lon);
+    statusEl.textContent = '';
+  }
+
+  map.on('click', function (e) {
+    place(e.latlng.lat, e.latlng.lng);
+  });
+
+  document.getElementById('clear').onclick = function () {
+    if (marker) { map.removeLayer(marker); marker = null; }
+    picked = null;
+    coordsEl.textContent = 'Tap the map to drop a pin.';
+  };
+
+  document.getElementById('save').onclick = function () {
+    if (!picked) {
+      statusEl.textContent = 'Tap the map first, or search for a place.';
+      return;
+    }
+    if (window.AndroidBridge && window.AndroidBridge.onPick) {
+      window.AndroidBridge.onPick(picked.lat, picked.lon);
+    } else {
+      statusEl.textContent = 'Bridge not ready.';
+    }
+  };
+
+  document.getElementById('search').onclick = doSearch;
+  document.getElementById('q').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
+  });
+
+  function doSearch() {
+    var q = document.getElementById('q').value.trim();
+    if (!q) return;
+    statusEl.textContent = 'Searching...';
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {
+      headers: { 'Accept': 'application/json' }
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (rows) {
+        if (!rows || !rows.length) {
+          statusEl.textContent = 'No result for that name.';
+          return;
+        }
+        var lat = parseFloat(rows[0].lat);
+        var lon = parseFloat(rows[0].lon);
+        map.setView([lat, lon], 14);
+        place(lat, lon);
+      })
+      .catch(function () {
+        statusEl.textContent = 'Search needs an internet connection.';
+      });
+  }
+
+  // Accept a starting point from the app.
+  window.setStart = function (lat, lon) {
+    map.setView([lat, lon], 12);
+  };
+</script>
+</body>
+</html>

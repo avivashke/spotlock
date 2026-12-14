@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SpotLock — save a point, hold a location</title>
+<meta name="theme-color" content="#0f172a" />
+<meta name="description" content="Save location points and set a saved point as your phone location on demand. Android only." />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --bg: #0b1120;
+    --panel: #111c33;
+    --line: #22314f;
+    --ink: #e8eefc;
+    --dim: #9aa8c4;
+    --accent: #3b82f6;
+    --accent-ink: #ffffff;
+    --warn-bg: #2a1f10;
+    --warn-line: #6b4a17;
+    --warn-ink: #f7c96b;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 40px 20px 80px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
+  .mark {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: linear-gradient(140deg, #3b82f6, #6366f1);
+    display: grid; place-items: center; font-weight: 800; font-size: 18px;
+    color: #fff; flex: none;
+  }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; letter-spacing: -0.02em; }
+  h2 { font-size: 19px; margin: 34px 0 10px; letter-spacing: -0.01em; }
+  p { margin: 0 0 14px; color: var(--dim); }
+  .lead { font-size: 17px; color: var(--ink); }
+  .cta { margin: 26px 0 10px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn {
+    display: inline-block; padding: 14px 22px; border-radius: 12px;
+    background: var(--accent); color: var(--accent-ink);
+    text-decoration: none; font-weight: 650; font-size: 16px;
+    border: 1px solid transparent;
+  }
+  .btn.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn:active { transform: translateY(1px); }
+  .hint { font-size: 13px; color: var(--dim); }
+  ol, ul { padding-left: 22px; color: var(--dim); }
+  li { margin: 8px 0; }
+  code {
+    background: #1a2740; padding: 2px 6px; border-radius: 6px;
+    font-size: 14px; color: #cfe0ff;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 18px 20px; margin: 22px 0;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 15px; }
+  .warn {
+    background: var(--warn-bg); border: 1px solid var(--warn-line);
+    border-radius: 16px; padding: 16px 20px; margin: 24px 0;
+  }
+  .warn h3 { margin: 0 0 8px; font-size: 15px; color: var(--warn-ink); }
+  .warn p, .warn li { color: #d8c9a8; }
+  .grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+  @media (min-width: 560px) { .grid { grid-template-columns: 1fr 1fr; } }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .tile strong { display: block; font-size: 14px; margin-bottom: 4px; color: var(--ink); }
+  .tile span { font-size: 13px; color: var(--dim); }
+  footer { margin-top: 44px; font-size: 13px; color: #64748b; border-top: 1px solid var(--line); padding-top: 18px; }
+  .ios-note { display: none; }
+  #android-only { font-size: 13px; color: var(--dim); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="mark">S</div>
+    <div>
+      <div style="font-weight:700">SpotLock</div>
+      <div style="font-size:13px;color:var(--dim)">Android app</div>
+    </div>
+  </header>
+
+  <h1>Save a location point. Hold it on demand.</h1>
+  <p class="lead">
+    SpotLock saves the points you pick. Press a saved point and your phone reports that
+    point as its location, even after you move.
+  </p>
+
+  <div class="cta">
+    <a class="btn" id="download" href="#">Download the APK</a>
+    <a class="btn secondary" href="#setup">Setup steps</a>
+  </div>
+  <div id="android-only">Android only. iOS does not let an app set the phone location.</div>
+
+  <div class="warn">
+    <h3>Read this first</h3>
+    <p style="margin-bottom:8px">
+      Android marks every injected location as a mock location, and any app can check that
+      mark. Banks, delivery apps and games often reject it. SpotLock cannot hide the mark.
+    </p>
+    <p style="margin:0">
+      Using a mock location to mislead a service can break that service's terms. You carry
+      that risk.
+    </p>
+  </div>
+
+  <h2>What it does</h2>
+  <div class="grid">
+    <div class="tile"><strong>Pick on a map</strong><span>Tap the map or search a place name. No map key, no account.</span></div>
+    <div class="tile"><strong>Save to favorites</strong><span>Name each point. The list stays on your phone only.</span></div>
+    <div class="tile"><strong>Press to hold</strong><span>A foreground service keeps sending the point once per second.</span></div>
+    <div class="tile"><strong>Stop anytime</strong><span>One press returns your phone to the real location.</span></div>
+  </div>
+
+  <h2 id="setup">Install and setup</h2>
+  <ol>
+    <li>Download the APK on the phone.</li>
+    <li>Open the file. Allow <em>install unknown apps</em> for your browser if Android asks.</li>
+    <li>Install and open SpotLock.</li>
+    <li>Turn on Developer options: Settings → About phone → tap <code>Build number</code> seven times.</li>
+    <li>Settings → System → Developer options → <em>Select mock location app</em> → SpotLock.</li>
+    <li>Open the Setup tab. A green check must appear. Add a spot, then press it.</li>
+  </ol>
+
+  <div class="card">
+    <h3>Why iOS is not supported</h3>
+    <p style="margin:0;font-size:14px">
+      Apple gives no public API that lets an app replace the phone's location. Location
+      simulation on iOS is a developer feature that needs a Mac, a cable and Xcode, and it
+      is not permanent. iOS also cannot install an app from a browser. That is why SpotLock
+      is Android only.
+    </p>
+  </div>
+
+  <h2>Privacy</h2>
+  <p>
+    No account, no analytics, no backend. Saved spots stay in the app's private storage on
+    the phone. The map loads tiles from OpenStreetMap and a place search from Nominatim, so
+    those two services see your map requests.
+  </p>
+
+  <footer>
+    <span id="repo-line">SpotLock</span> · OpenStreetMap data © OpenStreetMap contributors
+  </footer>
+</div>
+
+<script>
+  // Set this to your "owner/repo" once the GitHub repo exists.
+  var REPO = "OWNER/REPO";
+  var RELEASE_FILE = "spotlock.apk";
+
+  (function () {
+    var a = document.getElementById("download");
+    if (REPO && REPO.indexOf("/") > 0) {
+      a.href = "https://github.com/" + REPO + "/releases/latest/download/" + RELEASE_FILE;
+      document.getElementById("repo-line").textContent =
+        'SpotLock · <a style="color:#3b82f6" href="https://github.com/' + REPO + '">' + REPO + "</a>";
+    } else {
+      a.href = "#setup";
+      a.textContent = "Download link not set yet";
+    }
+  })();
+</script>
+</body>
+</html>
