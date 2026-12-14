@@ -41,6 +41,12 @@ android {
         compose = true
     }
 
+    // Mock location is the whole point of this app, so the release lint check
+    // that forbids it must not stop the build.
+    lint {
+        disable += "MockLocation"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
