@@ -52,18 +52,47 @@ jobs:
       - name: Write local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
+      # One fixed signing key for every build. If the key file is not in the
+      # repository yet, make it here and push it, so all later APKs have the
+      # same signature and a new APK installs over the old one.
+      - name: Ensure signing key
+        run: |
+          set -euo pipefail
+          if [ -f signing/spotlock.jks ]; then
+            echo "Signing key already in the repository."
+            exit 0
+          fi
+          mkdir -p signing
+          keytool -genkeypair -v \
+            -keystore signing/spotlock.jks \
+            -storetype JKS \
+            -storepass spotlock \
+            -keypass spotlock \
+            -alias spotlock \
+            -keyalg RSA -keysize 2048 -validity 10950 \
+            -dname "CN=SpotLock, O=SpotLock, C=IL"
+          git config user.name "SpotLock build"
+          git config user.email "spotlock-build@users.noreply.github.com"
+          git add signing/spotlock.jks
+          git commit -m "Add the fixed signing key for in-place updates"
+          git push origin HEAD:main
+
       # Caches the Gradle user home and verifies the wrapper checksum pinned in
       # gradle/wrapper/gradle-wrapper.properties. No Gradle version is set here:
       # the wrapper decides it, the same as a local build.
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
+      - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk spotlock.apk
+        run: cp app/build/outputs/apk/release/app-release.apk spotlock.apk
+
+      - name: Signing fingerprint
+        run: |
+          "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs spotlock.apk | head -5
 
       - uses: actions/upload-artifact@v4
         with:
@@ -73,8 +102,12 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: SpotLock 1.0.0
-          body: Debug-signed APK. Download, allow install from unknown apps, install.
+          tag_name: v1.1.0
+          name: SpotLock 1.1.0
+          body: >-
+            Version 1.1.0: the map now works without the internet library, and the
+            app shows a message when map pictures cannot load. One fixed signing
+            key, so this APK and all later ones install over the installed app
+            without a full removal.
           files: spotlock.apk
           fail_on_unmatched_files: true

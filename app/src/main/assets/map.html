@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <title>Pick a spot</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="leaflet/leaflet.css" />
 <style>
   html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
   #map { position: absolute; inset: 0; }
@@ -63,16 +63,30 @@
     <button id="save" style="flex:2">Save this spot</button>
   </div>
 </div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="leaflet/leaflet.js"></script>
 <script>
   var ISRAEL = { lat: 31.46, lon: 34.99, zoom: 8 };
+  var map = null;
+  var tilesFailed = false;
 
-  var map = L.map('map', { zoomControl: true }).setView([ISRAEL.lat, ISRAEL.lon], ISRAEL.zoom);
+  if (typeof L === 'undefined') {
+    document.getElementById('addr').textContent = 'The map library did not load.';
+    document.getElementById('status').textContent = 'Close the app and open it again.';
+  } else {
+    map = L.map('map', { zoomControl: true }).setView([ISRAEL.lat, ISRAEL.lon], ISRAEL.zoom);
 
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap contributors'
-  }).addTo(map);
+    var tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    });
+    tiles.on('tileerror', function () {
+      if (tilesFailed) return;
+      tilesFailed = true;
+      document.getElementById('status').textContent =
+        'Map pictures need internet. Searching and saving still work when the net is back.';
+    });
+    tiles.addTo(map);
+  }
 
   var marker = null;
   var picked = null;
@@ -94,6 +108,7 @@
   }
 
   function drawMarker(lat, lon) {
+    if (!map) return;
     if (marker) {
       marker.setLatLng([lat, lon]);
     } else {
@@ -147,9 +162,11 @@
       });
   }
 
-  map.on('click', function (e) {
-    put(e.latlng.lat, e.latlng.lng, '');
-  });
+  if (map) {
+    map.on('click', function (e) {
+      put(e.latlng.lat, e.latlng.lng, '');
+    });
+  }
 
   function searchUrl(q) {
     return 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1' +
@@ -201,7 +218,7 @@
     var lon = parseFloat(row.lon);
     if (isNaN(lat) || isNaN(lon)) return;
     var name = labelFrom(row.address, row.display_name || shortName(row));
-    map.setView([lat, lon], 17);
+    if (map) map.setView([lat, lon], 17);
     put(lat, lon, name);
   }
 
@@ -211,7 +228,7 @@
   });
 
   document.getElementById('clear').onclick = function () {
-    if (marker) { map.removeLayer(marker); marker = null; }
+    if (marker && map) { map.removeLayer(marker); marker = null; }
     picked = null;
     address = '';
     hideResults();
@@ -234,7 +251,7 @@
 
   // Accept a starting point from the app.
   window.setStart = function (lat, lon) {
-    map.setView([lat, lon], 12);
+    if (map) map.setView([lat, lon], 12);
   };
 </script>
 </body>

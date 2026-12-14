@@ -12,13 +12,28 @@ android {
         applicationId = "com.spotlock.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+    }
+
+    // One fixed key for every build, so a new APK installs over the old one.
+    // The key is in the repository on purpose: this app is not on a store.
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("../signing/spotlock.jks")
+            storePassword = "spotlock"
+            keyAlias = "spotlock"
+            keyPassword = "spotlock"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
 
