@@ -311,8 +311,8 @@ fun MapPicker(
 
                 val p = pin
                 if (p != null) {
-                    val px = lonToX(p.second, zoom, tileSize) - left
-                    val py = latToY(p.first, zoom, tileSize) - top
+                    val px = (lonToX(p.second, zoom, tileSize) - left).toFloat()
+                    val py = (latToY(p.first, zoom, tileSize) - top).toFloat()
                     val center = Offset(px, py)
                     drawCircle(Color(0x33000000), radius = 16.dp.toPx(), center = center + Offset(0f, 4.dp.toPx()))
                     drawCircle(Color.White, radius = 10.dp.toPx(), center = center)
