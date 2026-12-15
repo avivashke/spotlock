@@ -107,12 +107,12 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: SpotLock 1.1.0
+          tag_name: v1.1.1
+          name: SpotLock 1.1.1
           body: >-
-            Version 1.1.0: the map now works without the internet library, and the
-            app shows a message when map pictures cannot load. One fixed signing
-            key, so this APK and all later ones install over the installed app
-            without a full removal.
+            Version 1.1.1: the add spot map now loads from inside the app over a
+            local secure address, so the map and the address search work on every
+            phone. Search shows address ideas while you type, and the app shows a
+            Try again button if the map cannot open.
           files: spotlock.apk
           fail_on_unmatched_files: true

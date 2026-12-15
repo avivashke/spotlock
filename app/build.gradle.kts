@@ -16,7 +16,7 @@ android {
         // new APK has a higher version and installs over the old app.
         // A local build without the variable stays on 2.
         versionCode = (System.getenv("SPOTLOCK_VERSION_CODE") ?: "2").toIntOrNull()?.coerceAtLeast(2) ?: 2
-        versionName = "1.1.0"
+        versionName = "1.1.1"
     }
 
     // One fixed key for every build, so a new APK installs over the old one.
@@ -67,6 +67,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     debugImplementation("androidx.compose.ui:ui-tooling")

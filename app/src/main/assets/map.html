@@ -227,6 +227,38 @@
     if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
   });
 
+  // Show address ideas while typing, like a maps app.
+  var suggestTimer = null;
+  var lastQuery = '';
+  qEl.addEventListener('input', function () {
+    if (suggestTimer) clearTimeout(suggestTimer);
+    var q = qEl.value.trim();
+    if (q.length < 3) {
+      hideResults();
+      statusEl.textContent = '';
+      return;
+    }
+    suggestTimer = setTimeout(function () {
+      if (q === lastQuery) return;
+      lastQuery = q;
+      statusEl.textContent = 'Searching...';
+      fetch(searchUrl(q), { headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (rows) {
+          if (qEl.value.trim() !== q) return;
+          statusEl.textContent = '';
+          if (!rows || !rows.length) {
+            hideResults();
+            return;
+          }
+          renderResults(rows);
+        })
+        .catch(function () {
+          if (qEl.value.trim() === q) statusEl.textContent = 'Search needs an internet connection.';
+        });
+    }, 450);
+  });
+
   document.getElementById('clear').onclick = function () {
     if (marker && map) { map.removeLayer(marker); marker = null; }
     picked = null;
