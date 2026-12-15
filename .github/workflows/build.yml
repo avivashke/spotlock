@@ -83,7 +83,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APK
+        env:
+          # The run number goes up by one on every run, so each APK gets a
+          # higher versionCode and installs over the installed app.
+          SPOTLOCK_VERSION_CODE: ${{ github.run_number }}
         run: |
+          echo "versionCode=$SPOTLOCK_VERSION_CODE"
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
 

@@ -12,7 +12,10 @@ android {
         applicationId = "com.spotlock.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
+        // CI sets SPOTLOCK_VERSION_CODE to the workflow run number, so every
+        // new APK has a higher version and installs over the old app.
+        // A local build without the variable stays on 2.
+        versionCode = (System.getenv("SPOTLOCK_VERSION_CODE") ?: "2").toIntOrNull()?.coerceAtLeast(2) ?: 2
         versionName = "1.1.0"
     }
 
