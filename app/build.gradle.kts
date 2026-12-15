@@ -16,7 +16,7 @@ android {
         // new APK has a higher version and installs over the old app.
         // A local build without the variable stays on 2.
         versionCode = (System.getenv("SPOTLOCK_VERSION_CODE") ?: "2").toIntOrNull()?.coerceAtLeast(2) ?: 2
-        versionName = "1.2.1"
+        versionName = "1.2.2"
     }
 
     // One fixed key for every build, so a new APK installs over the old one.

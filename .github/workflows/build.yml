@@ -107,11 +107,11 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.1
-          name: SpotLock 1.2.1
+          tag_name: v1.2.2
+          name: SpotLock 1.2.2
           body: >-
-            Version 1.2.1: the Setup tab now scrolls. Scroll down to see the
-            code and the "Create a code" and "Turn on remote control" buttons
-            for control from another phone.
+            Version 1.2.2: the Add spot tab has a "Use my current location"
+            button. It puts the pin on the real position of the phone, shows
+            the address and lets you save it as a favorite spot.
           files: spotlock.apk
           fail_on_unmatched_files: true

@@ -1,6 +1,16 @@
 package com.spotlock.app
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Looper
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +59,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +68,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.spotlock.app.mock.ActiveState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +78,10 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.floor
@@ -80,7 +97,7 @@ private const val START_LON = 34.99
 private const val START_ZOOM = 8
 private const val MIN_ZOOM = 3
 private const val MAX_ZOOM = 19
-private const val USER_AGENT = "SpotLock/1.2.1 (Android)"
+private const val USER_AGENT = "SpotLock/1.2.2 (Android)"
 
 private data class Place(val name: String, val lat: Double, val lon: Double)
 
@@ -89,9 +106,11 @@ fun MapPicker(
     modifier: Modifier = Modifier,
     onPick: (lat: Double, lon: Double, address: String) -> Unit
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val tileSize = 256f * density.density
     val scope = rememberCoroutineScope()
+    var locating by remember { mutableStateOf(false) }
 
     var centerLat by remember { mutableDoubleStateOf(START_LAT) }
     var centerLon by remember { mutableDoubleStateOf(START_LON) }
@@ -172,6 +191,36 @@ fun MapPicker(
         results = emptyList()
     }
 
+    fun useCurrentLocation() {
+        if (locating) return
+        if (ActiveState.running) {
+            status = "SpotLock is active. Press Stop first, then try again for the real location."
+            return
+        }
+        locating = true
+        status = ""
+        scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                try {
+                    currentLocation(context)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            locating = false
+            if (found == null) {
+                status = "No location yet. Check that Location is on, then try again."
+                return@launch
+            }
+            centerLat = found.first
+            centerLon = found.second
+            zoom = 17
+            pin = found
+            status = ""
+            lookUpAddress(found.first, found.second)
+        }
+    }
+
     fun runSearch() {
         val q = query.trim()
         if (q.isEmpty() || searching) return
@@ -213,6 +262,16 @@ fun MapPicker(
                 )
                 Spacer(Modifier.width(6.dp))
                 Button(onClick = { runSearch() }) { Text("Find") }
+            }
+            OutlinedButton(
+                onClick = { useCurrentLocation() },
+                enabled = !locating,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            ) {
+                Text(
+                    if (locating) "Finding your location..." else "Use my current location",
+                    fontSize = 14.sp
+                )
             }
             if (searching) {
                 Text(
@@ -390,6 +449,72 @@ fun MapPicker(
                 modifier = Modifier.weight(2f)
             ) { Text("Save this spot") }
         }
+    }
+}
+
+// Real position of the phone, from GPS or the network. Returns null if the app may
+// not read the location, or if no position is known yet.
+@SuppressLint("MissingPermission")
+private fun currentLocation(context: Context): Pair<Double, Double>? {
+    val fine = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    val coarse = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!fine && !coarse) return null
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+    var best: Location? = null
+    for (p in providers) {
+        val l = try {
+            lm.getLastKnownLocation(p)
+        } catch (e: Exception) {
+            null
+        }
+        if (l != null && (best == null || l.time > best!!.time)) best = l
+    }
+    if (best != null && System.currentTimeMillis() - best!!.time < 60_000) {
+        return best!!.latitude to best!!.longitude
+    }
+    for (p in providers) {
+        val fresh = requestFresh(lm, p, 8000)
+        if (fresh != null) return fresh.latitude to fresh.longitude
+    }
+    return best?.let { it.latitude to it.longitude }
+}
+
+@SuppressLint("MissingPermission")
+private fun requestFresh(lm: LocationManager, provider: String, timeoutMs: Long): Location? {
+    val latch = CountDownLatch(1)
+    val holder = AtomicReference<Location?>(null)
+    val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            holder.set(location)
+            latch.countDown()
+        }
+
+        @Deprecated("Not used")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+
+        override fun onProviderEnabled(provider: String) {}
+
+        override fun onProviderDisabled(provider: String) {}
+    }
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val consumer = java.util.function.Consumer<Location?> { loc ->
+                holder.set(loc)
+                latch.countDown()
+            }
+            lm.getCurrentLocation(provider, null, Executor { it.run() }, consumer)
+        } else {
+            @Suppress("DEPRECATION")
+            lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+        }
+        if (latch.await(timeoutMs, TimeUnit.MILLISECONDS)) holder.get() else null
+    } catch (e: Exception) {
+        null
     }
 }
 
