@@ -1,147 +1,495 @@
 package com.spotlock.app
 
-import android.annotation.SuppressLint
-import android.graphics.Color as AndroidColor
-import android.os.Handler
-import android.os.Looper
-import android.webkit.JavascriptInterface
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.floor
+import kotlin.math.sinh
+import kotlin.math.roundToInt
 
-class MapBridge(private val onPick: (lat: Double, lon: Double, address: String) -> Unit) {
+// The map is drawn by the app itself, with no web page inside a WebView.
+// The search box is a normal app field, so it always shows on screen.
+// Map pictures come from OpenStreetMap, and address search comes from Nominatim.
 
-    @JavascriptInterface
-    fun onPick(lat: Double, lon: Double, address: String?) {
-        val text = address?.trim().orEmpty()
-        Handler(Looper.getMainLooper()).post { onPick(lat, lon, text) }
-    }
-}
+private const val START_LAT = 31.46
+private const val START_LON = 34.99
+private const val START_ZOOM = 8
+private const val MIN_ZOOM = 3
+private const val MAX_ZOOM = 19
+private const val USER_AGENT = "SpotLock/1.2.0 (Android)"
 
-private const val ASSET_HOST = "appassets.androidplatform.net"
-private const val PAGE_URL = "https://$ASSET_HOST/assets/map.html"
+private data class Place(val name: String, val lat: Double, val lon: Double)
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MapPicker(
     modifier: Modifier = Modifier,
     onPick: (lat: Double, lon: Double, address: String) -> Unit
 ) {
-    // The page ships in the APK. It is served to the WebView through a local
-    // https address, because a file:// page cannot call web services such as
-    // the address search, and some phones refuse to show it at all.
-    var error by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val tileSize = 256f * density.density
+    val scope = rememberCoroutineScope()
 
-    Box(modifier = modifier.background(Color.White)) {
-        val message = error
-        if (message == null) {
-            key(attempt) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { context ->
-                        val loader = WebViewAssetLoader.Builder()
-                            .addPathHandler(
-                                "/assets/",
-                                WebViewAssetLoader.AssetsPathHandler(context)
-                            )
-                            .build()
+    var centerLat by remember { mutableDoubleStateOf(START_LAT) }
+    var centerLon by remember { mutableDoubleStateOf(START_LON) }
+    var zoom by remember { mutableIntStateOf(START_ZOOM) }
+    var pin by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var address by remember { mutableStateOf("") }
+    var finding by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
 
-                        WebView(context).apply {
-                            setBackgroundColor(AndroidColor.WHITE)
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldInterceptRequest(
-                                    view: WebView,
-                                    request: WebResourceRequest
-                                ): WebResourceResponse? {
-                                    return loader.shouldInterceptRequest(request.url)
-                                }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Place>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
 
-                                override fun onReceivedError(
-                                    view: WebView,
-                                    request: WebResourceRequest,
-                                    err: WebResourceError
-                                ) {
-                                    if (request.isForMainFrame) {
-                                        error = "The map page did not load: " +
-                                            (err.description?.toString() ?: "unknown error")
-                                    }
-                                }
+    val tiles = remember { mutableStateMapOf<String, ImageBitmap>() }
+    val attempted = remember { mutableSetOf<String>() }
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
 
-                                override fun onReceivedHttpError(
-                                    view: WebView,
-                                    request: WebResourceRequest,
-                                    res: WebResourceResponse
-                                ) {
-                                    if (request.isForMainFrame) {
-                                        error = "The map page did not load: " +
-                                            "server error ${res.statusCode}"
-                                    }
-                                }
-                            }
-                            addJavascriptInterface(MapBridge(onPick), "AndroidBridge")
-                            loadUrl(PAGE_URL)
+    // Load the map pictures that are now on screen.
+    LaunchedEffect(zoom, centerLat, centerLon, mapSize) {
+        if (mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
+        val n = 1 shl zoom
+        val cx = lonToX(centerLon, zoom, tileSize)
+        val cy = latToY(centerLat, zoom, tileSize)
+        val left = cx - mapSize.width / 2f
+        val top = cy - mapSize.height / 2f
+        val x0 = floor(left / tileSize).toInt()
+        val x1 = floor((left + mapSize.width) / tileSize).toInt()
+        val y0 = floor(top / tileSize).toInt()
+        val y1 = floor((top + mapSize.height) / tileSize).toInt()
+        for (tx in x0..x1) {
+            for (ty in y0..y1) {
+                if (ty < 0 || ty >= n) continue
+                val realX = ((tx % n) + n) % n
+                val key = "$zoom/$realX/$ty"
+                if (tiles.containsKey(key) || !attempted.add(key)) continue
+                scope.launch {
+                    val bmp = withContext(Dispatchers.IO) { fetchTile(zoom, realX, ty) }
+                    if (bmp != null) {
+                        tiles[key] = bmp
+                    } else {
+                        attempted.remove(key)
+                        if (status.isEmpty()) {
+                            status = "Map pictures need internet. Searching and saving still work."
                         }
                     }
-                )
-            }
-        } else {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.White)
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(Modifier.height(48.dp))
-                Text(
-                    "The map did not open.",
-                    fontSize = 18.sp,
-                    color = Color(0xFF111827)
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    message,
-                    fontSize = 13.sp,
-                    color = Color(0xFF6B7280)
-                )
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = {
-                    error = null
-                    attempt++
-                }) {
-                    Text("Try again")
                 }
             }
         }
+    }
+
+    fun lookUpAddress(lat: Double, lon: Double) {
+        address = ""
+        finding = true
+        scope.launch {
+            val label = withContext(Dispatchers.IO) { reverseLabel(lat, lon) }
+            val current = pin
+            if (current != null && current.first == lat && current.second == lon) {
+                address = label
+                finding = false
+            }
+        }
+    }
+
+    fun pickPoint(lat: Double, lon: Double) {
+        pin = lat to lon
+        status = ""
+        lookUpAddress(lat, lon)
+    }
+
+    fun choose(place: Place) {
+        centerLat = place.lat
+        centerLon = place.lon
+        zoom = 17
+        pin = place.lat to place.lon
+        address = place.name
+        finding = false
+        status = ""
+        results = emptyList()
+    }
+
+    fun runSearch() {
+        val q = query.trim()
+        if (q.isEmpty() || searching) return
+        searching = true
+        status = ""
+        results = emptyList()
+        scope.launch {
+            val rows = withContext(Dispatchers.IO) {
+                try {
+                    searchPlaces(q)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            searching = false
+            if (rows == null) {
+                status = "Search needs an internet connection."
+            } else if (rows.isEmpty()) {
+                status = "No place in Israel matches that name."
+            } else if (rows.size == 1) {
+                choose(rows[0])
+            } else {
+                results = rows
+            }
+        }
+    }
+
+    Column(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().padding(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("Address or place in Israel", fontSize = 14.sp) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { runSearch() })
+                )
+                Spacer(Modifier.width(6.dp))
+                Button(onClick = { runSearch() }) { Text("Find") }
+            }
+            if (searching) {
+                Text(
+                    "Searching...",
+                    Modifier.padding(top = 4.dp),
+                    fontSize = 12.sp,
+                    color = Color(0xFF52525B)
+                )
+            }
+            if (status.isNotEmpty()) {
+                Text(
+                    status,
+                    Modifier.padding(top = 4.dp),
+                    fontSize = 12.sp,
+                    color = Color(0xFFB91C1C)
+                )
+            }
+            if (results.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                ) {
+                    LazyColumn(Modifier.heightIn(max = 200.dp)) {
+                        items(results) { place ->
+                            Text(
+                                place.name,
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { choose(place) }
+                                    .padding(12.dp),
+                                fontSize = 14.sp
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+        }
+
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Color(0xFFE5E7EB))
+        ) {
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { mapSize = it }
+                    .pointerInput(zoom, tileSize, mapSize) {
+                        detectTapGestures { off ->
+                            if (mapSize.width == 0) return@detectTapGestures
+                            val wx = lonToX(centerLon, zoom, tileSize) - mapSize.width / 2f + off.x
+                            val wy = latToY(centerLat, zoom, tileSize) - mapSize.height / 2f + off.y
+                            pickPoint(yToLat(wy, zoom, tileSize), xToLon(wx, zoom, tileSize))
+                        }
+                    }
+                    .pointerInput(zoom, tileSize) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            val world = tileSize * (1 shl zoom)
+                            val wx = lonToX(centerLon, zoom, tileSize) - drag.x
+                            val wy = latToY(centerLat, zoom, tileSize) - drag.y
+                            var lon = (wx / world) * 360.0 - 180.0
+                            lon = ((lon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+                            centerLon = lon
+                            centerLat = yToLat(wy, zoom, tileSize).coerceIn(-85.0, 85.0)
+                        }
+                    }
+            ) {
+                val n = 1 shl zoom
+                val cx = lonToX(centerLon, zoom, tileSize)
+                val cy = latToY(centerLat, zoom, tileSize)
+                val left = cx - size.width / 2f
+                val top = cy - size.height / 2f
+                val x0 = floor(left / tileSize).toInt()
+                val x1 = floor((left + size.width) / tileSize).toInt()
+                val y0 = floor(top / tileSize).toInt()
+                val y1 = floor((top + size.height) / tileSize).toInt()
+                val tilePx = tileSize.roundToInt()
+                for (tx in x0..x1) {
+                    for (ty in y0..y1) {
+                        if (ty < 0 || ty >= n) continue
+                        val realX = ((tx % n) + n) % n
+                        val tile = tiles["$zoom/$realX/$ty"] ?: continue
+                        drawImage(
+                            image = tile,
+                            dstOffset = IntOffset(
+                                (tx * tileSize - left).roundToInt(),
+                                (ty * tileSize - top).roundToInt()
+                            ),
+                            dstSize = IntSize(tilePx, tilePx),
+                            filterQuality = FilterQuality.Low
+                        )
+                    }
+                }
+
+                val p = pin
+                if (p != null) {
+                    val px = lonToX(p.second, zoom, tileSize) - left
+                    val py = latToY(p.first, zoom, tileSize) - top
+                    val center = Offset(px, py)
+                    drawCircle(Color(0x33000000), radius = 16.dp.toPx(), center = center + Offset(0f, 4.dp.toPx()))
+                    drawCircle(Color.White, radius = 10.dp.toPx(), center = center)
+                    drawCircle(Color(0xFFDC2626), radius = 7.dp.toPx(), center = center)
+                    drawCircle(
+                        Color.White,
+                        radius = 10.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+            }
+
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(
+                    onClick = { zoom = (zoom + 1).coerceAtMost(MAX_ZOOM) },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(44.dp)
+                ) { Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                Button(
+                    onClick = { zoom = (zoom - 1).coerceAtLeast(MIN_ZOOM) },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(44.dp)
+                ) { Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+            }
+
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .fillMaxWidth()
+                    .background(Color(0xF2FFFFFF), RoundedCornerShape(10.dp))
+                    .padding(10.dp)
+            ) {
+                val text = when {
+                    finding -> "Finding the address..."
+                    address.isNotBlank() -> address
+                    else -> "Tap the map, or search an address."
+                }
+                Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF18181B))
+                val p = pin
+                if (p != null) {
+                    Text(
+                        formatCoords(p.first, p.second),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF52525B)
+                    )
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    pin = null
+                    address = ""
+                    finding = false
+                    status = ""
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Clear pin") }
+            Button(
+                onClick = {
+                    val p = pin
+                    if (p != null) onPick(p.first, p.second, if (finding) "" else address)
+                },
+                enabled = pin != null,
+                modifier = Modifier.weight(2f)
+            ) { Text("Save this spot") }
+        }
+    }
+}
+
+private fun formatCoords(lat: Double, lon: Double): String {
+    return String.format(java.util.Locale.US, "%.5f, %.5f", lat, lon)
+}
+
+// --- Map math (Web Mercator), with positions in screen pixels ---
+
+private fun worldSize(zoom: Int, tileSize: Float): Double = tileSize * (1 shl zoom).toDouble()
+
+private fun lonToX(lon: Double, zoom: Int, tileSize: Float): Double {
+    return (lon + 180.0) / 360.0 * worldSize(zoom, tileSize)
+}
+
+private fun latToY(lat: Double, zoom: Int, tileSize: Float): Double {
+    val rad = lat * PI / 180.0
+    val y = 1.0 - (kotlin.math.ln(kotlin.math.tan(rad) + 1.0 / kotlin.math.cos(rad)) / PI)
+    return y / 2.0 * worldSize(zoom, tileSize)
+}
+
+private fun xToLon(x: Double, zoom: Int, tileSize: Float): Double {
+    return (x / worldSize(zoom, tileSize)) * 360.0 - 180.0
+}
+
+private fun yToLat(y: Double, zoom: Int, tileSize: Float): Double {
+    val n = PI * (1.0 - 2.0 * y / worldSize(zoom, tileSize))
+    return atan(sinh(n)) * 180.0 / PI
+}
+
+// --- Web calls ---
+
+private fun fetchTile(z: Int, x: Int, y: Int): ImageBitmap? {
+    return try {
+        val url = URL("https://tile.openstreetmap.org/$z/$x/$y.png")
+        val c = url.openConnection() as HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 8000
+        c.setRequestProperty("User-Agent", USER_AGENT)
+        c.inputStream.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun httpGet(url: String): String {
+    val c = URL(url).openConnection() as HttpURLConnection
+    c.connectTimeout = 10000
+    c.readTimeout = 10000
+    c.setRequestProperty("User-Agent", USER_AGENT)
+    c.setRequestProperty("Accept", "application/json")
+    return c.inputStream.bufferedReader().use { it.readText() }
+}
+
+private fun firstNonBlank(o: JSONObject, vararg keys: String): String {
+    for (k in keys) {
+        val v = o.optString(k)
+        if (v.isNotBlank()) return v
+    }
+    return ""
+}
+
+// Short readable label: street and house number, then city.
+private fun labelFrom(a: JSONObject?, fallback: String?): String {
+    val parts = mutableListOf<String>()
+    if (a != null) {
+        val road = firstNonBlank(a, "road", "pedestrian", "footway", "neighbourhood", "suburb")
+        val num = a.optString("house_number")
+        val city = firstNonBlank(a, "city", "town", "village", "municipality", "county")
+        if (road.isNotBlank()) parts.add(if (num.isNotBlank()) "$road $num" else road)
+        if (city.isNotBlank()) parts.add(city)
+    }
+    val s = parts.joinToString(", ")
+    return s.ifBlank { fallback?.trim().orEmpty() }
+}
+
+private fun searchPlaces(q: String): List<Place> {
+    val url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1" +
+        "&limit=6&countrycodes=il&accept-language=he,en&q=" +
+        URLEncoder.encode(q, "UTF-8")
+    val arr = JSONArray(httpGet(url))
+    val out = mutableListOf<Place>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val lat = o.optString("lat").toDoubleOrNull() ?: continue
+        val lon = o.optString("lon").toDoubleOrNull() ?: continue
+        val fallback = o.optString("display_name").ifBlank { o.optString("name") }
+        val name = labelFrom(o.optJSONObject("address"), fallback)
+        out.add(Place(name.ifBlank { "Result" }, lat, lon))
+    }
+    return out
+}
+
+private fun reverseLabel(lat: Double, lon: Double): String {
+    return try {
+        val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18" +
+            "&addressdetails=1&accept-language=he,en&lat=$lat&lon=$lon"
+        val o = JSONObject(httpGet(url))
+        labelFrom(o.optJSONObject("address"), o.optString("display_name"))
+    } catch (e: Exception) {
+        ""
     }
 }

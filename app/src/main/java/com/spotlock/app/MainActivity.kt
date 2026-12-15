@@ -183,13 +183,25 @@ fun AppRoot() {
 
 @Composable
 private fun Header(tab: Tab) {
+    val context = LocalContext.current
+    val version = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        } catch (e: Exception) {
+            ""
+        }
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 12.dp)
     ) {
-        Text("SpotLock", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(
+            if (version.isNotBlank()) "SpotLock $version" else "SpotLock",
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             tab.title,
             fontSize = 14.sp,
