@@ -107,12 +107,11 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: SpotLock 1.2.0
+          tag_name: v1.2.1
+          name: SpotLock 1.2.1
           body: >-
-            Version 1.2.0: the add spot map is drawn by the app itself, with no
-            web page inside it. The address field and the map always show on
-            screen. Drag the map, tap to put the pin, search an address, then
-            save. The version number now shows at the top of the app.
+            Version 1.2.1: the Setup tab now scrolls. Scroll down to see the
+            code and the "Create a code" and "Turn on remote control" buttons
+            for control from another phone.
           files: spotlock.apk
           fail_on_unmatched_files: true

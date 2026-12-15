@@ -80,7 +80,7 @@ private const val START_LON = 34.99
 private const val START_ZOOM = 8
 private const val MIN_ZOOM = 3
 private const val MAX_ZOOM = 19
-private const val USER_AGENT = "SpotLock/1.2.0 (Android)"
+private const val USER_AGENT = "SpotLock/1.2.1 (Android)"
 
 private data class Place(val name: String, val lat: Double, val lon: Double)
 
