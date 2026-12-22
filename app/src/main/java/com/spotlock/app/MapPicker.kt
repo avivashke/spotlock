@@ -71,7 +71,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.spotlock.app.mock.ActiveState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -96,8 +99,10 @@ private const val START_LAT = 31.46
 private const val START_LON = 34.99
 private const val START_ZOOM = 8
 private const val MIN_ZOOM = 3
-private const val MAX_ZOOM = 19
-private const val USER_AGENT = "SpotLock/1.2.2 (Android)"
+private const val MAX_ZOOM = 20
+private const val USER_AGENT = "SpotLock/1.2.3 (Android)"
+private const val MAX_TILES_IN_MEMORY = 150
+private const val TILE_PARALLELISM = 6
 
 private data class Place(val name: String, val lat: Double, val lon: Double)
 
@@ -123,10 +128,39 @@ fun MapPicker(
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var suggesting by remember { mutableStateOf(false) }
+    var autocomplete by remember { mutableStateOf(true) }
 
     val tiles = remember { mutableStateMapOf<String, ImageBitmap>() }
     val attempted = remember { mutableSetOf<String>() }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
+    val tileSemaphore = remember { Semaphore(TILE_PARALLELISM) }
+
+    // Suggestions while the user types. A small wait and a limit of six tiles
+    // at a time keep the map smooth and stay inside the Nominatim usage rules.
+    LaunchedEffect(query, autocomplete) {
+        val q = query.trim()
+        if (!autocomplete) return@LaunchedEffect
+        if (q.length < 2) {
+            results = emptyList()
+            suggesting = false
+            return@LaunchedEffect
+        }
+        delay(450)
+        suggesting = true
+        val rows = withContext(Dispatchers.IO) {
+            try {
+                searchPlaces(q)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        suggesting = false
+        if (rows != null) {
+            results = rows
+            if (rows.isEmpty()) status = ""
+        }
+    }
 
     // Load the map pictures that are now on screen.
     LaunchedEffect(zoom, centerLat, centerLon, mapSize) {
@@ -140,14 +174,18 @@ fun MapPicker(
         val x1 = floor((left + mapSize.width) / tileSize).toInt()
         val y0 = floor(top / tileSize).toInt()
         val y1 = floor((top + mapSize.height) / tileSize).toInt()
+        val visible = mutableSetOf<String>()
         for (tx in x0..x1) {
             for (ty in y0..y1) {
                 if (ty < 0 || ty >= n) continue
                 val realX = ((tx % n) + n) % n
                 val key = "$zoom/$realX/$ty"
+                visible.add(key)
                 if (tiles.containsKey(key) || !attempted.add(key)) continue
                 scope.launch {
-                    val bmp = withContext(Dispatchers.IO) { fetchTile(zoom, realX, ty) }
+                    val bmp = tileSemaphore.withPermit {
+                        withContext(Dispatchers.IO) { fetchTile(zoom, realX, ty) }
+                    }
                     if (bmp != null) {
                         tiles[key] = bmp
                     } else {
@@ -158,6 +196,13 @@ fun MapPicker(
                     }
                 }
             }
+        }
+        // Drop pictures that are no longer on screen when the cache gets big.
+        if (tiles.size > MAX_TILES_IN_MEMORY) {
+            tiles.keys.toList().forEach { key ->
+                if (key !in visible) tiles.remove(key)
+            }
+            attempted.retainAll(visible + attempted.filter { it.startsWith("$zoom/") && tiles.containsKey(it) })
         }
     }
 
@@ -188,6 +233,8 @@ fun MapPicker(
         address = place.name
         finding = false
         status = ""
+        autocomplete = false
+        query = place.name
         results = emptyList()
     }
 
@@ -224,6 +271,7 @@ fun MapPicker(
     fun runSearch() {
         val q = query.trim()
         if (q.isEmpty() || searching) return
+        autocomplete = false
         searching = true
         status = ""
         results = emptyList()
@@ -253,10 +301,14 @@ fun MapPicker(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = {
+                        query = it
+                        autocomplete = true
+                        status = ""
+                    },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text("Address or place in Israel", fontSize = 14.sp) },
+                    placeholder = { Text("Type an address or place", fontSize = 14.sp) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { runSearch() })
                 )
@@ -273,9 +325,17 @@ fun MapPicker(
                     fontSize = 14.sp
                 )
             }
-            if (searching) {
+            if ((searching || suggesting) && results.isEmpty()) {
                 Text(
                     "Searching...",
+                    Modifier.padding(top = 4.dp),
+                    fontSize = 12.sp,
+                    color = Color(0xFF52525B)
+                )
+            }
+            if (results.isNotEmpty() && !searching) {
+                Text(
+                    "Pick a suggestion to set it as the address",
                     Modifier.padding(top = 4.dp),
                     fontSize = 12.sp,
                     color = Color(0xFF52525B)
@@ -293,7 +353,7 @@ fun MapPicker(
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                 ) {
-                    LazyColumn(Modifier.heightIn(max = 200.dp)) {
+                    LazyColumn(Modifier.heightIn(max = 240.dp)) {
                         items(results) { place ->
                             Text(
                                 place.name,
@@ -412,7 +472,14 @@ fun MapPicker(
                 val text = when {
                     finding -> "Finding the address..."
                     address.isNotBlank() -> address
-                    else -> "Tap the map, or search an address."
+                    else -> "Tap the map, type an address, or use your location."
+                }
+                if (address.isNotBlank() && !finding) {
+                    Text(
+                        "Preferred address",
+                        fontSize = 10.sp,
+                        color = Color(0xFF71717A)
+                    )
                 }
                 Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF18181B))
                 val p = pin
@@ -424,6 +491,11 @@ fun MapPicker(
                         color = Color(0xFF52525B)
                     )
                 }
+                Text(
+                    "Map © OpenStreetMap contributors · © CARTO",
+                    fontSize = 9.sp,
+                    color = Color(0xFF71717A)
+                )
             }
         }
 
@@ -437,6 +509,8 @@ fun MapPicker(
                     address = ""
                     finding = false
                     status = ""
+                    results = emptyList()
+                    autocomplete = false
                 },
                 modifier = Modifier.weight(1f)
             ) { Text("Clear pin") }
@@ -547,9 +621,16 @@ private fun yToLat(y: Double, zoom: Int, tileSize: Float): Double {
 
 // --- Web calls ---
 
+// CARTO Voyager: an OpenStreetMap-based street style with full street names,
+// house numbers and place labels, like a consumer map app. No key needed.
+private fun tileUrl(z: Int, x: Int, y: Int): String {
+    val sub = "abcd"[((x + y) % 4 + 4) % 4]
+    return "https://$sub.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png"
+}
+
 private fun fetchTile(z: Int, x: Int, y: Int): ImageBitmap? {
     return try {
-        val url = URL("https://tile.openstreetmap.org/$z/$x/$y.png")
+        val url = URL(tileUrl(z, x, y))
         val c = url.openConnection() as HttpURLConnection
         c.connectTimeout = 8000
         c.readTimeout = 8000
@@ -593,7 +674,7 @@ private fun labelFrom(a: JSONObject?, fallback: String?): String {
 
 private fun searchPlaces(q: String): List<Place> {
     val url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1" +
-        "&limit=6&countrycodes=il&accept-language=he,en&q=" +
+        "&limit=8&countrycodes=il&accept-language=he,en&q=" +
         URLEncoder.encode(q, "UTF-8")
     val arr = JSONArray(httpGet(url))
     val out = mutableListOf<Place>()

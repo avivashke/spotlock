@@ -196,6 +196,12 @@
       c.textContent = Number(sp.lat).toFixed(5) + ", " + Number(sp.lon).toFixed(5);
       left.appendChild(n);
       left.appendChild(c);
+      if (sp.address) {
+        var a = document.createElement("div");
+        a.className = "coords";
+        a.textContent = sp.address;
+        left.appendChild(a);
+      }
       if (running && sp.id === s.activeId) {
         var t = document.createElement("div");
         t.className = "tag";
@@ -235,9 +241,10 @@
   function initMap() {
     if (map) return;
     map = L.map("map", { zoomControl: true }).setView([32.0853, 34.7818], 10);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: "&copy; OpenStreetMap contributors"
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png", {
+      subdomains: "abcd",
+      maxZoom: 20,
+      attribution: "&copy; OpenStreetMap contributors &copy; CARTO"
     }).addTo(map);
 
     map.on("click", function (e) {

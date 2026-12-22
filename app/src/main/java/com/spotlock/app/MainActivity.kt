@@ -166,7 +166,7 @@ fun AppRoot() {
             coords = Spot.formatCoords(toSave.lat, toSave.lon),
             onCancel = { pending = null },
             onSave = { name ->
-                val spot = Spot.create(name.ifBlank { "Spot" }, toSave.lat, toSave.lon)
+                val spot = Spot.create(name.ifBlank { "Spot" }, toSave.lat, toSave.lon, toSave.address)
                 spots.add(spot)
                 persist()
                 pending = null
@@ -333,6 +333,13 @@ private fun SpotsScreen(
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (spot.address.isNotBlank()) {
+                                    Text(
+                                        spot.address,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 if (isActive) {
                                     Text(
                                         "ACTIVE",

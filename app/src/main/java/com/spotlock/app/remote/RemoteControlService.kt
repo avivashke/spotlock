@@ -108,6 +108,7 @@ class RemoteControlService : Service() {
                     .put("name", s.name)
                     .put("lat", s.lat)
                     .put("lon", s.lon)
+                    .put("address", s.address)
             )
         }
         return JSONObject()
@@ -141,7 +142,8 @@ class RemoteControlService : Service() {
                 if (lat.isNaN() || lon.isNaN()) return
                 if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return
                 val name = cmd.optString("name").ifBlank { "Spot" }.take(60)
-                store.save(store.load() + Spot.create(name, lat, lon))
+                val address = cmd.optString("address").trim().take(200)
+                store.save(store.load() + Spot.create(name, lat, lon, address))
             }
         }
     }

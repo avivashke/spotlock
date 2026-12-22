@@ -107,11 +107,13 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.2
-          name: SpotLock 1.2.2
+          tag_name: v1.2.3
+          name: SpotLock 1.2.3
           body: >-
-            Version 1.2.2: the Add spot tab has a "Use my current location"
-            button. It puts the pin on the real position of the phone, shows
-            the address and lets you save it as a favorite spot.
+            Version 1.2.3: type an address in the Add spot tab and pick a
+            suggestion to set it as the preferred address, alongside the map
+            pick and "Use my current location". The map now uses a detailed
+            labelled street style (CARTO Voyager, OpenStreetMap data) with
+            more street names and place labels.
           files: spotlock.apk
           fail_on_unmatched_files: true

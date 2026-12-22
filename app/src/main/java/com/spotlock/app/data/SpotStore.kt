@@ -19,7 +19,8 @@ class SpotStore(context: Context) {
                     id = o.optString("id"),
                     name = o.optString("name"),
                     lat = o.optDouble("lat"),
-                    lon = o.optDouble("lon")
+                    lon = o.optDouble("lon"),
+                    address = o.optString("address")
                 )
             }
         } catch (e: Exception) {
@@ -36,6 +37,7 @@ class SpotStore(context: Context) {
                     .put("name", s.name)
                     .put("lat", s.lat)
                     .put("lon", s.lon)
+                    .put("address", s.address)
             )
         }
         prefs.edit().putString(KEY_SPOTS, arr.toString()).apply()
